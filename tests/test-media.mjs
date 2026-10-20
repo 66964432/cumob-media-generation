@@ -33,6 +33,43 @@ fs.writeFileSync(path.join(claudeHome, "settings.json"), JSON.stringify({
   }
 }, null, 2));
 
+// Resolve credentials in a child process with synthetic config and no host keys.
+function checkCredentials(codexHome, expectedKey, extraEnv = {}) {
+  const childEnv = { ...process.env, HOME: claudeTemp, CODEX_HOME: codexHome };
+  for (const name of Object.keys(childEnv)) {
+    if (/^(CUMOB_|OPENAI_|ANTHROPIC_)/i.test(name)) delete childEnv[name];
+  }
+  Object.assign(childEnv, extraEnv);
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { resolveConfig } from ${JSON.stringify(new URL("../scripts/media-common.mjs", import.meta.url).href)};
+    for (const kind of ["image", "video"]) {
+      const config = resolveConfig({ "codex-home": process.env.CODEX_HOME }, kind);
+      assert.equal(config.apiKey, ${JSON.stringify(expectedKey)});
+      assert.equal(config.hasApiKey, true);
+      assert.equal(config.baseUrl, "https://provider.test/v1");
+    }
+  `], { encoding: "utf8", env: childEnv });
+  if (expectedKey === null) {
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /no API key found/);
+    assert.match(result.stderr, /active provider experimental_bearer_token/);
+    assert.match(result.stderr, /CUMOB_API_KEY is optional/);
+  } else {
+    assert.equal(result.status, 0, result.stderr);
+    for (const kind of ["image", "video"]) {
+      const dry = spawnSync(process.execPath, [
+        path.join(root, "scripts", `generate-${kind}.mjs`),
+        "--codex-home", codexHome, "--dry-run", "--no-progress", "--prompt", "auth-test",
+      ], { encoding: "utf8", env: childEnv });
+      assert.equal(dry.status, 0, dry.stderr);
+      assert.equal(JSON.parse(dry.stdout).has_api_key, true);
+      assert.equal(dry.stdout.includes(expectedKey), false, "dry runs must not expose keys");
+    }
+  }
+  assert.equal(result.stdout, "", "credential resolution must not print keys");
+}
+
 function dryRun(script, args) {
   const result = spawnSync(process.execPath, [path.join(root, "scripts", script), "--codex-home", temp, "--dry-run", "--no-progress", ...args], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
@@ -49,6 +86,32 @@ function dryRunWithEnv(script, args, env) {
 }
 
 try {
+  // CC Switch may put the key in the active provider, without auth.json.
+  const providerHome = path.join(temp, "provider-auth");
+  fs.mkdirSync(providerHome);
+  const providerConfig = [
+    'model_provider = "active"',
+    '[model_providers.inactive]',
+    'experimental_bearer_token = "inactive-test-key"',
+    '[model_providers.active]',
+    'base_url = "https://provider.test/v1"',
+  ].join("\n");
+  fs.writeFileSync(path.join(providerHome, "config.toml"),
+    `${providerConfig}\nexperimental_bearer_token = "provider-test-key"\n`);
+  checkCredentials(providerHome, "provider-test-key");
+
+  // The key must follow the active provider even if auth.json is stale.
+  fs.writeFileSync(path.join(providerHome, "auth.json"), JSON.stringify({ OPENAI_API_KEY: "auth-test-key" }));
+  checkCredentials(providerHome, "provider-test-key");
+  checkCredentials(providerHome, "explicit-cumob-test-key", { CUMOB_API_KEY: "explicit-cumob-test-key" });
+
+  // Existing auth.json and environment fallbacks still work; inactive keys are ignored.
+  fs.writeFileSync(path.join(providerHome, "config.toml"), `${providerConfig}\nexperimental_bearer_token = ""\n`);
+  checkCredentials(providerHome, "auth-test-key");
+  fs.rmSync(path.join(providerHome, "auth.json"));
+  checkCredentials(providerHome, "openai-env-test-key", { OPENAI_API_KEY: "openai-env-test-key" });
+  checkCredentials(providerHome, null);
+
   assert.equal(
     errorMessage({ error: "error", failure_reason: "reference_image_download_failed", status: "failed" }),
     "reference_image_download_failed",

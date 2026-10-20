@@ -108,7 +108,9 @@ node scripts/generate-video.mjs \
   --out outputs/video.mp4
 ```
 
-脚本默认从以下位置读取配置（按优先级）：`CUMOB_*` 环境变量 > Codex 当前 provider 的 `base_url`、`image_model`、`video_model` 和 `auth.json` 中的 `OPENAI_API_KEY` > Claude Code `settings.json` 中的环境变量 > `OPENAI_*` 环境变量 > 内置默认值。运行环境只需要 Node.js 18+，无需安装 npm 依赖。
+脚本默认从以下位置读取配置（按优先级）：`CUMOB_*` 环境变量 > Codex 当前 provider 的 `base_url`、`image_model`、`video_model`、`experimental_bearer_token` 和 `auth.json` 中的 `OPENAI_API_KEY` > Claude Code `settings.json` 中的环境变量 > `OPENAI_*` 环境变量 > 内置默认值。运行环境只需要 Node.js 18+，无需安装 npm 依赖。
+
+密钥按以下顺序读取：`CUMOB_API_KEY` 环境变量 > 当前 Codex provider 的 `experimental_bearer_token` > `auth.json` 中的 `OPENAI_API_KEY` > Claude Code 设置中的密钥 > `--api-key-env` 指定的环境变量（默认 `OPENAI_API_KEY`）> `ANTHROPIC_API_KEY`。因此，CC Switch 将密钥写入当前 provider 的 `experimental_bearer_token` 时，无需另外配置 `CUMOB_API_KEY`，也不要求存在 `auth.json`。配置目录按 `--codex-home` > `CODEX_HOME` > `~/.codex` 选择。
 
 查看全部参数：
 

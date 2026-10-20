@@ -108,7 +108,9 @@ node scripts/generate-video.mjs \
   --out outputs/video.mp4
 ```
 
-The scripts read configuration from multiple sources in priority order: `CUMOB_*` environment variables > Codex provider config (`base_url`, `image_model`, `video_model`, `auth.json`) > Claude Code `settings.json` environment overrides > `OPENAI_*` environment variables > built-in defaults. Node.js 18+ is the only runtime dependency.
+The scripts read configuration from multiple sources in priority order: `CUMOB_*` environment variables > Codex provider config (`base_url`, `image_model`, `video_model`, `experimental_bearer_token`, `auth.json`) > Claude Code `settings.json` environment overrides > `OPENAI_*` environment variables > built-in defaults. Node.js 18+ is the only runtime dependency.
+
+API keys are resolved in this order: `CUMOB_API_KEY` environment variable > active Codex provider `experimental_bearer_token` > `OPENAI_API_KEY` in `auth.json` > Claude Code settings keys > the environment variable named by `--api-key-env` (default `OPENAI_API_KEY`) > `ANTHROPIC_API_KEY`. When CC Switch writes the key to the active provider's `experimental_bearer_token`, neither a separate `CUMOB_API_KEY` nor an `auth.json` file is required. The Codex configuration directory is selected from `--codex-home`, then `CODEX_HOME`, then `~/.codex`.
 
 ```bash
 node scripts/generate-image.mjs --help

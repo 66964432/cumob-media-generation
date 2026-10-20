@@ -125,16 +125,19 @@ export function resolveConfig(args, kind) {
   const claudeEnv = args["codex-home"] ? {} : readClaudeCodeConfig();
 
   // --- API key resolution ---
-  // Priority: CLI --api-key-env > CUMOB_API_KEY > Codex auth.json > Claude Code settings env >
-  //           OPENAI_API_KEY > ANTHROPIC_API_KEY
+  // Priority: CUMOB_API_KEY > active Codex provider bearer token > Codex auth.json >
+  //           Claude Code settings env > --api-key-env (default OPENAI_API_KEY) > ANTHROPIC_API_KEY
   const keyEnv = args["api-key-env"] || "OPENAI_API_KEY";
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) die("--api-key-env must be an environment variable name");
   const apiKey = env("CUMOB_API_KEY")
+    || provider.experimental_bearer_token
     || auth.OPENAI_API_KEY
     || claudeEnv.CUMOB_API_KEY || claudeEnv.OPENAI_API_KEY
     || env(keyEnv)
     || env("ANTHROPIC_API_KEY");
-  if (!apiKey && !args["dry-run"]) die(`no API key found (checked CUMOB_API_KEY, ${authPath}, Claude Code settings, ${keyEnv}, ANTHROPIC_API_KEY)`);
+  if (!apiKey && !args["dry-run"]) {
+    die(`no API key found (checked CUMOB_API_KEY, active provider experimental_bearer_token in ${configPath}, OPENAI_API_KEY in ${authPath}, Claude Code settings, ${keyEnv}, ANTHROPIC_API_KEY). CUMOB_API_KEY is optional; an existing OPENAI_API_KEY or active provider experimental_bearer_token can be used instead.`);
+  }
 
   // --- Base URL resolution ---
   // Priority: CLI --base-url > CUMOB_BASE_URL > Codex provider base_url > Claude Code settings env >
