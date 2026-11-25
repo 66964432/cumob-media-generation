@@ -14,7 +14,7 @@ A minimal Skill for image and video generation, supporting both OpenAI Codex and
 - Automatic final image normalization for exact `WIDTHxHEIGHT` sizes
 - Interrupted-task recovery through `<output>.task.json`
 - Unmodified vendored MiniMax H3 prompt-writing Skill
-- Supports `minimax-h3-fhd`: same parameters, durations, aspect ratios, and reference limits as `minimax-h3`, with fixed 1080p output
+- Supports MiniMax H3 and Seedance; the CLI and Claude Desktop MCP share a video model registry and validation
 - Immediate upstream `failure_reason` reporting with no automatic reference removal or resubmission
 
 ## Usage
@@ -45,7 +45,7 @@ node scripts/generate-image.mjs \
 ```bash
 node scripts/generate-video.mjs \
   --prompt "A cat running through grass" \
-  --video-model minimax-h3-fhd \
+  --video-model seedance-2.0-fast \
   --duration 10 \
   --aspect-ratio 16:9 \
   --out outputs/cat.mp4
@@ -55,7 +55,20 @@ CUMOB exposes multiple image models (for example `gemini-3-pro-image-preview`, `
 
 Model resolution precedence: command-line `--image-model` / `--video-model` > `CUMOB_IMAGE_MODEL` / `CUMOB_VIDEO_MODEL` environment variables > `image_model` / `video_model` in the active Codex provider config > Claude Code `settings.json` environment overrides > `OPENAI_IMAGE_MODEL` / `OPENAI_VIDEO_MODEL` environment variables > built-in defaults (`gpt-image-2.5` for images, `minimax-h3` for videos). To pin a model long-term, set `CUMOB_IMAGE_MODEL` / `CUMOB_VIDEO_MODEL` environment variables or configure in your platform's settings.
 
-Video model capabilities (durations, aspect ratios, resolutions, reference limits) are declared in `video-models.json`; the script validates and clamps to that registry, and rejects unsupported values with an explicit error.
+### Video model capabilities
+
+| Model | Resolution | Duration | Reference limits (image / video / audio) |
+| --- | --- | --- | --- |
+| `minimax-h3` | Fixed 768p | 5–15 s | 9 / 0 / 3 |
+| `minimax-h3-2k` | Fixed 1440p | 5–15 s | 9 / 0 / 3 |
+| `seedance-2.0-fast`, `seedance-2.0-mini`, `seedance-2.0` | 720p | 5–15 s | 9 / 3 / 3 |
+| `seedance-2.5` | Upstream-defined | Upstream-defined | Upstream-defined |
+
+MiniMax H3 and all three Seedance 2.0 models default to **10 s and 16:9** and support `16:9`, `9:16`, `1:1`, `3:4`, and `4:3`. Only H3 also supports `21:9`. H3 resolution is selected by model name and not sent as a separate request field. For models with local specs, durations are rounded and clamped; unsupported aspect ratios, resolutions, and excessive reference counts are rejected before submission. The two legacy H3 `-ref` aliases still resolve to the corresponding models.
+
+Where defined by the registry, reference videos must be MP4/MOV, ≤ 50 MB, and ≤ 15 s; reference audio must be MP3/WAV, ≤ 15 MB, and ≤ 15 s. The CLI checks local file extensions and sizes, and uses `ffprobe` to check duration when installed and able to read it. Reference URLs are not downloaded or probed; the API validates their media properties.
+
+The registry is not an allowlist. `seedance-2.5` has no local spec, and unlisted models are also accepted. The CLI and MCP do not apply model defaults or limits to these requests; the API validates their options and modes. Known generation modes, keyframe capabilities, and prompt capabilities are recorded in `video-models.json`; they are not separate CLI or MCP request fields.
 
 ### Common options
 
@@ -87,6 +100,8 @@ Runtime options (shared):
 - `--timeout <seconds>` (default 1800)
 - `--dry-run`: print the request without submitting
 - `--json`, `--no-progress`
+
+Use `--archive true` to request long-term storage for an image or video. MCP takes the JSON boolean `"archive": true`, not the string `"archive": "true"`. The field is omitted by default; explicitly passing `false` is also supported. With the flag set, the CLI uses JSON and includes any local files as Base64 data URLs to preserve the boolean type; without it, the existing upload behavior is unchanged. Archiving requires an active storage entitlement and does not change local output paths.
 
 Local files and URLs can be mixed as image references. URLs are passed unchanged in the upstream `images` field:
 

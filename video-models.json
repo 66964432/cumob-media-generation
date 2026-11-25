@@ -1,46 +1,151 @@
 {
   "model_aliases": {
     "minimax-h3-ref": "minimax-h3",
-    "minimax-h3-2k-ref": "minimax-h3-2k",
-    "agnes-video-v2.0-ref": "agnes-video-v2.0"
+    "minimax-h3-2k-ref": "minimax-h3-2k"
   },
   "models": {
     "minimax-h3": {
-      "duration": { "min": 10, "max": 15, "default": 10 },
-      "fixed_resolution": "768p",
+      "durations": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "aspectRatios": ["21:9", "16:9", "9:16", "1:1", "3:4", "4:3"],
       "resolutions": ["768p"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "3:2", "2:3"],
-      "max_images": 9,
-      "max_videos": 3,
-      "max_audios": 3,
-      "max_total_references": 12
+      "defaults": {
+        "duration": 10,
+        "aspectRatio": "16:9",
+        "resolution": "768p"
+      },
+      "supportedModes": ["text-to-video", "image-to-video", "multi-reference", "first-last-frame"],
+      "maxReferenceImages": 9,
+      "maxReferenceVideos": 0,
+      "maxReferenceAudios": 3,
+      "audioConstraints": {
+        "maxSizeMB": 15,
+        "allowedFormats": ["mp3", "wav"],
+        "maxDurationSeconds": 15
+      },
+      "supportsImageTokensInPrompt": true,
+      "supportsFirstFrame": true,
+      "supportsLastFrame": true,
+      "requiresGeneratedFirstFrame": true,
+      "promptSkillPath": "minimax/h3-prompt-writing",
+      "promptTabLabel": "minimax",
+      "omitResolutionInRequest": true
     },
     "minimax-h3-2k": {
-      "duration": { "min": 10, "max": 15, "default": 10 },
-      "fixed_resolution": "1440p",
+      "durations": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "aspectRatios": ["21:9", "16:9", "9:16", "1:1", "3:4", "4:3"],
       "resolutions": ["1440p"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "3:2", "2:3"],
-      "max_images": 9,
-      "max_videos": 0,
-      "max_audios": 3,
-      "max_total_references": 12
+      "defaults": {
+        "duration": 10,
+        "aspectRatio": "16:9",
+        "resolution": "1440p"
+      },
+      "supportedModes": ["text-to-video", "image-to-video", "multi-reference", "first-last-frame"],
+      "maxReferenceImages": 9,
+      "maxReferenceVideos": 0,
+      "maxReferenceAudios": 3,
+      "audioConstraints": {
+        "maxSizeMB": 15,
+        "allowedFormats": ["mp3", "wav"],
+        "maxDurationSeconds": 15
+      },
+      "supportsImageTokensInPrompt": true,
+      "supportsFirstFrame": true,
+      "supportsLastFrame": true,
+      "requiresGeneratedFirstFrame": true,
+      "promptSkillPath": "minimax/h3-prompt-writing",
+      "promptTabLabel": "minimax",
+      "omitResolutionInRequest": true
     },
-    "minimax-h3-fhd": {
-      "duration": { "min": 10, "max": 15, "default": 10 },
-      "fixed_resolution": "1080p",
-      "resolutions": ["1080p"],
-      "aspect_ratios": ["16:9", "9:16", "1:1", "21:9", "3:2", "2:3"],
-      "max_images": 9,
-      "max_videos": 3,
-      "max_audios": 3,
-      "max_total_references": 12
+    "seedance-2.0-fast": {
+      "durations": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "aspectRatios": ["16:9", "9:16", "1:1", "3:4", "4:3"],
+      "resolutions": ["720p"],
+      "defaults": {
+        "duration": 10,
+        "aspectRatio": "16:9",
+        "resolution": "720p"
+      },
+      "supportedModes": ["text-to-video", "image-to-video", "multi-reference"],
+      "maxReferenceImages": 9,
+      "maxReferenceVideos": 3,
+      "maxReferenceAudios": 3,
+      "videoConstraints": {
+        "maxSizeMB": 50,
+        "allowedFormats": ["mp4", "mov"],
+        "maxDurationSeconds": 15
+      },
+      "audioConstraints": {
+        "maxSizeMB": 15,
+        "allowedFormats": ["mp3", "wav"],
+        "maxDurationSeconds": 15
+      },
+      "supportsImageTokensInPrompt": true,
+      "supportsFirstFrame": false,
+      "supportsLastFrame": false,
+      "requiresGeneratedFirstFrame": false,
+      "promptSkillPath": "bytedance/agentkit-samples-main/skills/byted-ark-seedance-pe",
+      "promptTabLabel": "bytedance"
     },
-    "agnes-video-v2.0": {
-      "duration": { "min": 3, "max": 18, "default": 10 },
-      "resolutions": ["480p", "720p", "1080p"],
-      "default_resolution": "720p",
-      "resolution_duration_max": { "480p": 18, "720p": 18, "1080p": 10 },
-      "aspect_ratios": ["16:9", "9:16", "1:1", "4:3", "3:4"]
-    }
+    "seedance-2.0-mini": {
+      "durations": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "aspectRatios": ["16:9", "9:16", "1:1", "3:4", "4:3"],
+      "resolutions": ["720p"],
+      "defaults": {
+        "duration": 10,
+        "aspectRatio": "16:9",
+        "resolution": "720p"
+      },
+      "supportedModes": ["text-to-video", "image-to-video", "multi-reference"],
+      "maxReferenceImages": 9,
+      "maxReferenceVideos": 3,
+      "maxReferenceAudios": 3,
+      "videoConstraints": {
+        "maxSizeMB": 50,
+        "allowedFormats": ["mp4", "mov"],
+        "maxDurationSeconds": 15
+      },
+      "audioConstraints": {
+        "maxSizeMB": 15,
+        "allowedFormats": ["mp3", "wav"],
+        "maxDurationSeconds": 15
+      },
+      "supportsImageTokensInPrompt": true,
+      "supportsFirstFrame": false,
+      "supportsLastFrame": false,
+      "requiresGeneratedFirstFrame": false,
+      "promptSkillPath": "bytedance/agentkit-samples-main/skills/byted-ark-seedance-pe",
+      "promptTabLabel": "bytedance"
+    },
+    "seedance-2.0": {
+      "durations": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "aspectRatios": ["16:9", "9:16", "1:1", "3:4", "4:3"],
+      "resolutions": ["720p"],
+      "defaults": {
+        "duration": 10,
+        "aspectRatio": "16:9",
+        "resolution": "720p"
+      },
+      "supportedModes": ["text-to-video", "image-to-video", "multi-reference"],
+      "maxReferenceImages": 9,
+      "maxReferenceVideos": 3,
+      "maxReferenceAudios": 3,
+      "videoConstraints": {
+        "maxSizeMB": 50,
+        "allowedFormats": ["mp4", "mov"],
+        "maxDurationSeconds": 15
+      },
+      "audioConstraints": {
+        "maxSizeMB": 15,
+        "allowedFormats": ["mp3", "wav"],
+        "maxDurationSeconds": 15
+      },
+      "supportsImageTokensInPrompt": true,
+      "supportsFirstFrame": false,
+      "supportsLastFrame": false,
+      "requiresGeneratedFirstFrame": false,
+      "promptSkillPath": "bytedance/agentkit-samples-main/skills/byted-ark-seedance-pe",
+      "promptTabLabel": "bytedance"
+    },
+    "seedance-2.5": {}
   }
 }

@@ -14,7 +14,7 @@
 - 指定精确 `宽x高` 时自动校正最终图片尺寸
 - 通过 `<输出文件>.task.json` 恢复中断任务
 - MiniMax H3 使用仓库内原始官方提示词 Skill，官方目录不做修改
-- 支持 `minimax-h3-fhd`：与 `minimax-h3` 参数一致，时长 10-15 秒，支持相同画幅和参考素材数量，固定输出 1080p
+- 支持 MiniMax H3 和 Seedance；CLI 与 Claude Desktop MCP 共用视频模型表和校验逻辑
 - 上游失败时立即返回原始 `failure_reason`，不会自动删除参考图或重新生成
 
 ## 使用
@@ -45,7 +45,7 @@ node scripts/generate-image.mjs \
 ```bash
 node scripts/generate-video.mjs \
   --prompt "一只猫在草地上奔跑" \
-  --video-model minimax-h3-fhd \
+  --video-model seedance-2.0-fast \
   --duration 10 \
   --aspect-ratio 16:9 \
   --out outputs/cat.mp4
@@ -55,7 +55,20 @@ CUMOB 支持多个图片模型（例如 `gemini-3-pro-image-preview`、`gemini-3
 
 模型的选取优先级为：命令行 `--image-model` / `--video-model` > `CUMOB_IMAGE_MODEL` / `CUMOB_VIDEO_MODEL` 环境变量 > Codex provider 配置里的 `image_model` / `video_model` > Claude Code settings.json 中的环境变量 > `OPENAI_IMAGE_MODEL` / `OPENAI_VIDEO_MODEL` 环境变量 > 内置默认值（图片 `gpt-image-2.5`，视频 `minimax-h3`）。如需长期固定模型，可设置环境变量 `CUMOB_IMAGE_MODEL` / `CUMOB_VIDEO_MODEL`，或在对应平台的配置文件中设置。
 
-视频模型的画幅、时长、分辨率与参考素材上限由仓库根目录的 `video-models.json` 决定，脚本会自动校验并夹紧到合法范围；不支持的取值会直接报错并退出。
+### 视频模型规格
+
+| 模型 | 分辨率 | 时长 | 参考上限（图 / 视频 / 音频） |
+| --- | --- | --- | --- |
+| `minimax-h3` | 固定 768p | 5–15 秒 | 9 / 0 / 3 |
+| `minimax-h3-2k` | 固定 1440p | 5–15 秒 | 9 / 0 / 3 |
+| `seedance-2.0-fast`、`seedance-2.0-mini`、`seedance-2.0` | 720p | 5–15 秒 | 9 / 3 / 3 |
+| `seedance-2.5` | 上游决定 | 上游决定 | 上游决定 |
+
+MiniMax H3 和三个 Seedance 2.0 模型默认 **10 秒、16:9**，都支持 `16:9`、`9:16`、`1:1`、`3:4`、`4:3`；仅 H3 另外支持 `21:9`。H3 的分辨率由模型名决定，不另发 `resolution`。对有本地规格的模型，时长会四舍五入并限制在允许范围内；不支持的画幅、分辨率或超量参考在提交前报错。旧 H3 的两个 `-ref` 别名仍映射到对应模型，不是独立模型。
+
+参考视频要求 MP4/MOV、≤ 50 MB、≤ 15 秒；参考音频要求 MP3/WAV、≤ 15 MB、≤ 15 秒（适用于表中已知规格）。CLI 检查本地文件的扩展名和大小；如果安装了 `ffprobe` 且能读到时长，也会检查时长。参考 URL 不下载、不探测，文件属性由上游验证。
+
+模型表不是白名单。`seedance-2.5` 暂无本地规格，其他未收录的模型也可请求；CLI 和 MCP 不填充模型默认值、不按模型限制拦截，参数和模式由上游校验。已知模型的生成模式、首尾帧和提示词能力记录在 `video-models.json`，不是独立的 CLI 或 MCP 请求字段。
 
 ### 常用参数
 
@@ -87,6 +100,8 @@ CUMOB 支持多个图片模型（例如 `gemini-3-pro-image-preview`、`gemini-3
 - `--timeout <秒>`：默认 1800
 - `--dry-run`：只打印将要发送的请求，不提交
 - `--json`、`--no-progress`
+
+图片和视频都可用 `--archive true` 请求长效归档；MCP 对应字段为布尔值 `"archive": true`，不是字符串 `"archive": "true"`。不传则省略；也可显式传 `false`。CLI 显式设置此参数时使用 JSON，若有本地素材则作为 Base64 Data URL 放进请求，以保留布尔类型；不设置时原有上传方式不变。归档需要有效存储权益，无权益时由上游按原规则处理。归档不改变本地输出位置。
 
 图片可以混合使用本地和 URL 参考图。URL 会原样作为 `images` 字段发送给上游：
 

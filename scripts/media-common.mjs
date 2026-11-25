@@ -36,6 +36,13 @@ export function parseArgs(argv, { repeated = [], flags = [], valued = [] }) {
   return args;
 }
 
+export function parseBooleanOption(args, name) {
+  if (args[name] === undefined) return undefined;
+  if (args[name] === "true") return true;
+  if (args[name] === "false") return false;
+  die(`--${name} must be true or false`);
+}
+
 export async function readPrompt(args) {
   if (args.prompt) return args.prompt;
   if (args["prompt-file"]) return fs.readFileSync(args["prompt-file"], "utf8").trim();
@@ -289,6 +296,10 @@ export function mimeType(file) {
 export function appendFile(form, field, file) {
   if (!fs.existsSync(file)) die(`file not found: ${file}`);
   form.append(field, new Blob([fs.readFileSync(file)], { type: mimeType(file) }), path.basename(file));
+}
+
+export function mediaDataUrl(file) {
+  return `data:${mimeType(file)};base64,${fs.readFileSync(file).toString("base64")}`;
 }
 
 function numberOption(args, name, fallback, min, max) {

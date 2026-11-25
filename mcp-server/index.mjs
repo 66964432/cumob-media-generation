@@ -12,14 +12,12 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { normalizeVideoRequest } from "../scripts/video-common.mjs";
 
 // ── Resolve paths ──────────────────────────────────────────
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_ROOT = path.resolve(__dirname, "..");
 const DEFAULT_OUTPUT_DIR = path.join(SKILL_ROOT, "outputs");
-const VIDEO_MODELS = JSON.parse(
-  fs.readFileSync(path.join(SKILL_ROOT, "video-models.json"), "utf8")
-);
 
 // ── Config resolution (reuse media-common logic) ───────────
 function env(name) {
@@ -249,6 +247,7 @@ async function generateImage({
   format,
   background,
   image_urls,
+  archive,
   output_path,
 }) {
   const config = resolveConfig("image");
@@ -265,6 +264,7 @@ async function generateImage({
   if (quality) fields.quality = quality;
   if (format) fields.output_format = format;
   if (background) fields.background = background;
+  if (archive !== undefined) fields.archive = archive;
 
   const endpoint = `${config.baseUrl}/images/generations`;
   let task;
@@ -334,56 +334,21 @@ async function generateVideo({
   video_urls,
   audio_urls,
   generate_audio,
+  archive,
   output_path,
 }) {
   const config = resolveConfig("video");
   if (!config.apiKey) throw new Error("No API key configured");
 
-  let model = requestedModel || config.model;
-  model = VIDEO_MODELS.model_aliases?.[model] || model;
-  const capabilities = VIDEO_MODELS.models?.[model] || {
-    duration: { min: 3, max: 20, default: 10 },
-  };
+  const { body } = normalizeVideoRequest({
+    model: requestedModel || config.model,
+    prompt, duration, aspectRatio: aspect_ratio, resolution,
+    imageUrls: image_urls, videoUrls: video_urls, audioUrls: audio_urls,
+    generateAudio: generate_audio, archive,
+  });
 
   const headers = { Authorization: `Bearer ${config.apiKey}` };
   const outPath = output_path || path.join(DEFAULT_OUTPUT_DIR, `video-${Date.now()}.mp4`);
-
-  // Validate and clamp duration
-  const limits = capabilities.duration || { min: 3, max: 20, default: 10 };
-  let dur = duration === undefined ? limits.default : Math.round(Number(duration));
-  if (!Number.isFinite(dur)) dur = limits.default;
-  const resolutionValue = capabilities.fixed_resolution || resolution || capabilities.default_resolution;
-  const resMax = capabilities.resolution_duration_max?.[resolutionValue];
-  dur = Math.min(resMax ?? limits.max, Math.max(limits.min, dur));
-
-  // Validate aspect ratio
-  if (aspect_ratio && capabilities.aspect_ratios && !capabilities.aspect_ratios.includes(aspect_ratio)) {
-    throw new Error(`Unsupported aspect ratio for ${model}: ${aspect_ratio}. Supported: ${capabilities.aspect_ratios.join(", ")}`);
-  }
-
-  // Validate references
-  const imgCount = image_urls?.length || 0;
-  const vidCount = video_urls?.length || 0;
-  const audCount = audio_urls?.length || 0;
-  if (imgCount > (capabilities.max_images ?? Infinity))
-    throw new Error(`${model} accepts at most ${capabilities.max_images} image references`);
-  if (vidCount > (capabilities.max_videos ?? Infinity))
-    throw new Error(
-      capabilities.max_videos === 0
-        ? `${model} does not support video references`
-        : `${model} accepts at most ${capabilities.max_videos} video references`
-    );
-  if (audCount > (capabilities.max_audios ?? Infinity))
-    throw new Error(`${model} accepts at most ${capabilities.max_audios} audio references`);
-
-  const body = { model, prompt, duration: dur, async: true };
-  if (aspect_ratio) body.aspect_ratio = aspect_ratio;
-  if (resolutionValue && !capabilities.fixed_resolution)
-    body.resolution = resolutionValue;
-  if (image_urls?.length) body.images = image_urls;
-  if (video_urls?.length) body.videos = video_urls;
-  if (audio_urls?.length) body.audios = audio_urls;
-  if (generate_audio !== undefined) body.generate_audio = generate_audio;
 
   const endpoint = `${config.baseUrl}/videos`;
   let task;
@@ -423,7 +388,7 @@ async function generateVideo({
   if (!url) throw new Error("Video task completed without a video URL");
 
   const filePath = await downloadToFile(url, outPath, config.apiKey);
-  return { model, file: filePath, task_id: task.id, duration: dur };
+  return { model: body.model, file: filePath, task_id: task.id, duration: body.duration };
 }
 
 // ── MCP Server setup ──────────────────────────────────────
@@ -431,6 +396,11 @@ const server = new Server(
   { name: "cumob-media", version: "1.0.0" },
   { capabilities: { tools: {} } }
 );
+
+const archiveSchema = {
+  type: "boolean",
+  description: "Request long-term storage for the result if the account has an active storage subscription. Omitted by default.",
+};
 
 // List tools
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -475,6 +445,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
             items: { type: "string" },
             description: "Reference image URLs for editing/inspiration",
           },
+          archive: archiveSchema,
           output_path: {
             type: "string",
             description:
@@ -487,7 +458,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "generate_video",
       description:
-        "Generate videos using the CUMOB API gateway. Supports models like minimax-h3, minimax-h3-2k, minimax-h3-fhd, agnes-video-v2.0. Returns the local file path of the generated video.",
+        "Generate videos using the CUMOB API gateway. Returns the local file path of the generated video.",
       inputSchema: {
         type: "object",
         properties: {
@@ -497,12 +468,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           },
           model: {
             type: "string",
-            description:
-              "Video model (default: minimax-h3). Options: minimax-h3, minimax-h3-2k, minimax-h3-fhd, agnes-video-v2.0",
+            description: "Video model name (default: configured model or minimax-h3). The API validates models without local specs.",
           },
           duration: {
             type: "number",
-            description: "Video duration in seconds (clamped to model limits)",
+            description: "Video duration in seconds (clamped to known model limits)",
           },
           aspect_ratio: {
             type: "string",
@@ -511,7 +481,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           },
           resolution: {
             type: "string",
-            description: "Resolution, e.g. 480p, 720p, 1080p (varies by model)",
+            description: "Resolution (768p or 1440p for the corresponding MiniMax H3 model, 720p for Seedance 2.0; otherwise API-defined)",
           },
           image_urls: {
             type: "array",
@@ -532,6 +502,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
             type: "boolean",
             description: "Whether to generate audio for the video",
           },
+          archive: archiveSchema,
           output_path: {
             type: "string",
             description:
@@ -549,6 +520,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
 
   try {
+    if (args?.archive !== undefined && typeof args.archive !== "boolean") {
+      throw new Error("archive must be a boolean");
+    }
     if (name === "generate_image") {
       const result = await generateImage(args);
       return {
@@ -563,11 +537,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === "generate_video") {
       const result = await generateVideo(args);
+      const duration = result.duration === undefined ? "" : `\nDuration: ${result.duration}s`;
       return {
         content: [
           {
             type: "text",
-            text: `Video generated successfully!\n\nModel: ${result.model}\nTask ID: ${result.task_id || "N/A"}\nDuration: ${result.duration}s\nSaved to: ${result.file}\n\nThe video has been saved to your local filesystem.`,
+            text: `Video generated successfully!\n\nModel: ${result.model}\nTask ID: ${result.task_id || "N/A"}${duration}\nSaved to: ${result.file}\n\nThe video has been saved to your local filesystem.`,
           },
         ],
       };

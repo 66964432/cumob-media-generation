@@ -24,8 +24,6 @@ To pick a specific image model, pass `--image-model <model>` (examples supported
 ```bash
 node <skill-dir>/scripts/generate-video.mjs \
   --prompt "Describe the video" \
-  --duration 10 \
-  --aspect-ratio 16:9 \
   --out outputs/video.mp4
 ```
 
@@ -35,9 +33,15 @@ References are repeatable:
 - `--video` / `--video-url`
 - `--audio` / `--audio-url`
 
-Model limits come from `video-models.json` and are enforced by the script. To pick a specific video model pass `--video-model <model>` (e.g. `minimax-h3`, `minimax-h3-2k`, `minimax-h3-fhd`, `agnes-video-v2.0`). Without the flag the script uses the active provider's `video_model`, then `OPENAI_VIDEO_MODEL`, then the `minimax-h3` default.
+Pass the requested model with `--video-model <model>`. Otherwise the script resolves `CUMOB_VIDEO_MODEL`, the active Codex provider's `video_model`, Claude Code settings, `OPENAI_VIDEO_MODEL`, then the `minimax-h3` fallback.
+
+`video-models.json` records known capabilities for `minimax-h3`, `minimax-h3-2k`, `seedance-2.0-fast`, `seedance-2.0-mini`, and `seedance-2.0`. These models support 5–15 seconds (default 10), with a default aspect ratio of 16:9. Neither H3 model accepts video references; the three Seedance 2.0 models do. For `seedance-2.5` or any model without a local spec, pass through user-specified options without adding defaults or rejecting the model; the API validates the request.
 
 For MiniMax H3 structured prompts, follow the official prompt-writing guide at `vendor-skills/minimax/MiniMax-H3-main/skills/h3-prompt-writing/SKILL.md`. Read only its `references/base-en.txt` for T2VA/I2VA/FL2VA/L2VA or `references/ref-en.txt` for Ref2VA. Do not modify files under that vendor path.
+
+## Archiving results
+
+If the user asks to archive an image or video, add `--archive true`. For MCP, use the JSON boolean `"archive": true`, not the string `"archive": "true"`. Omit the option unless requested. Long-term storage requires active storage entitlement; without it, the API follows its usual storage behavior.
 
 ## Fast Path
 

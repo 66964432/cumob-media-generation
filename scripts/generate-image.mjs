@@ -6,9 +6,11 @@ import {
   appendFile,
   die,
   errorMessage,
+  mediaDataUrl,
   normalizeImageSize,
   optimizeImages,
   parseArgs,
+  parseBooleanOption,
   pollTask,
   readPrompt,
   requestJson,
@@ -32,6 +34,7 @@ Core:
   --format <value>              png, webp, or jpeg
   --background <value>          transparent, opaque, or auto
   --input-fidelity <value>      high or low; omitted by default and only sent when set
+  --archive <true|false>        Request long-term storage (omitted by default)
 
 Input optimization:
   --max-input-dimension <px>    Default: 1536
@@ -54,7 +57,7 @@ const args = parseArgs(process.argv.slice(2), {
   flags: ["help", "dry-run", "json", "no-progress", "no-input-optimization"],
   valued: [
     "prompt", "prompt-file", "out", "mask", "image-model", "size", "quality", "format", "background",
-    "input-fidelity", "output-compression", "codex-home", "base-url", "api-key-env", "resume", "task-file",
+    "input-fidelity", "output-compression", "archive", "codex-home", "base-url", "api-key-env", "resume", "task-file",
     "poll-interval", "timeout", "max-input-dimension", "input-jpeg-quality", "input-optimize-threshold-mb",
   ],
 });
@@ -135,6 +138,10 @@ async function main() {
       if (maskedEdit && hasImageUrls) die("--mask cannot be combined with --image-url");
       const endpoint = `${config.baseUrl}/images/${maskedEdit ? "edits" : "generations"}`;
       const fields = { model: config.model, prompt, async: true };
+      const archive = parseBooleanOption(args, "archive");
+      if (archive !== undefined) fields.archive = archive;
+      // Use JSON when set so the gateway reads archive as a boolean, not a form string.
+      const multipart = hasLocalImages && archive === undefined;
       if (hasImageUrls) fields.images = args["image-url"];
       for (const [option, field] of Object.entries({
         size: "size", quality: "quality", format: "output_format", background: "background",
@@ -146,7 +153,7 @@ async function main() {
           endpoint,
           model: config.model,
           action: maskedEdit ? "masked-edit" : hasLocalImages || hasImageUrls ? "reference" : "generate",
-          transport: hasLocalImages || maskedEdit ? "multipart/form-data" : "application/json",
+          transport: multipart ? "multipart/form-data" : "application/json",
           fields,
           images: args.image.map((file) => path.resolve(file)),
           image_urls: args["image-url"],
@@ -159,7 +166,7 @@ async function main() {
       }
 
       let options;
-      if (hasLocalImages || maskedEdit) {
+      if (multipart) {
         const form = new FormData();
         for (const [key, value] of Object.entries(fields)) {
           if (key !== "images") form.append(key, String(value));
@@ -173,6 +180,12 @@ async function main() {
         }
         options = { method: "POST", headers, body: form };
       } else {
+        if (maskedEdit) {
+          fields.image = args.image.map(mediaDataUrl);
+          fields.mask = mediaDataUrl(args.mask);
+        } else if (hasLocalImages) {
+          fields.images = [...(fields.images || []), ...args.image.map(mediaDataUrl)];
+        }
         options = { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(fields) };
       }
 

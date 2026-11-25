@@ -403,7 +403,7 @@ node ~/.claude/skills/cumob-media-generation/scripts/generate-image.mjs --prompt
 
 For videos:
 ```bash
-node ~/.claude/skills/cumob-media-generation/scripts/generate-video.mjs --prompt "$ARGUMENTS" --duration 10 --aspect-ratio 16:9 --out outputs/generated.mp4
+node ~/.claude/skills/cumob-media-generation/scripts/generate-video.mjs --prompt "$ARGUMENTS" --out outputs/generated.mp4
 ```
 
 Read the SKILL.md at ~/.claude/skills/cumob-media-generation/SKILL.md for full usage instructions before generating.

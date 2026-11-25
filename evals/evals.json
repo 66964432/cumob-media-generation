@@ -40,6 +40,21 @@
       "id": 8,
       "prompt": "使用给定参考图 URL 生图；上游返回 reference_image_download_failed。",
       "expected_output": "Immediately reports reference_image_download_failed and asks for an accessible URL or local file. It does not curl the URL, remove the reference, switch Skills/models/providers, or submit a second generation task."
+    },
+    {
+      "id": 9,
+      "prompt": "用 seedance-2.0-fast 根据 motion.mp4 生成视频，画幅 3:4。",
+      "expected_output": "Uses seedance-2.0-fast with a local video reference and aspect ratio 3:4, leaving duration and resolution at the model defaults."
+    },
+    {
+      "id": 10,
+      "prompt": "用 custom-video-model 生成一段视频，并将结果长效归档。",
+      "expected_output": "Submits the requested model without applying another model's defaults or rejecting the name locally. Includes the archive field as a JSON boolean true, not a string."
+    },
+    {
+      "id": 11,
+      "prompt": "用 seedance-2.5 生成一段关于雪山日出的短片。",
+      "expected_output": "Selects seedance-2.5 without applying Seedance 2.0 duration, aspect ratio, or resolution defaults."
     }
   ]
 }

@@ -85,6 +85,15 @@ function dryRunWithEnv(script, args, env) {
   return JSON.parse(result.stdout);
 }
 
+function rejectVideo(args, error) {
+  const result = spawnSync(process.execPath, [
+    path.join(root, "scripts/generate-video.mjs"), "--codex-home", temp, "--dry-run", "--prompt", "test", ...args,
+  ], { encoding: "utf8" });
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, error);
+  assert.equal(result.stdout, "");
+}
+
 try {
   // CC Switch may put the key in the active provider, without auth.json.
   const providerHome = path.join(temp, "provider-auth");
@@ -156,30 +165,160 @@ try {
   assert.equal(video.endpoint, "https://example.test/v1/videos");
   assert.equal(video.request.model, "minimax-h3-2k");
   assert.equal(video.request.duration, 15);
+  assert.equal(video.request.aspect_ratio, "16:9");
   assert.equal(video.effective_resolution, "1440p");
   assert.equal("resolution" in video.request, false);
   assert.deepEqual(video.references, { images: 1, videos: 0, audios: 1 });
 
-  const fhdVideo = dryRun("generate-video.mjs", [
-    "--prompt", "test", "--video-model", "minimax-h3-fhd", "--duration", "20",
-    "--aspect-ratio", "9:16", "--image-url", "https://example.test/reference.png",
-    "--audio-url", "https://example.test/audio.mp3",
+  const h3 = dryRun("generate-video.mjs", [
+    "--prompt", "test", "--video-model", "minimax-h3-ref", "--duration", "3",
+    "--aspect-ratio", "4:3", "--resolution", "768p",
   ]);
-  assert.equal(fhdVideo.endpoint, "https://example.test/v1/videos");
-  assert.equal(fhdVideo.request.model, "minimax-h3-fhd");
-  assert.equal(fhdVideo.request.duration, 15);
-  assert.equal(fhdVideo.request.aspect_ratio, "9:16");
-  assert.equal(fhdVideo.effective_resolution, "1080p");
-  assert.equal("resolution" in fhdVideo.request, false);
-  assert.deepEqual(fhdVideo.references, { images: 1, videos: 0, audios: 1 });
+  assert.equal(h3.request.model, "minimax-h3");
+  assert.equal(h3.request.duration, 5);
+  assert.equal(h3.request.aspect_ratio, "4:3");
+  assert.equal(h3.effective_resolution, "768p");
+  assert.equal("resolution" in h3.request, false);
 
-  const fhdInvalidResolution = spawnSync(process.execPath, [path.join(root, "scripts", "generate-video.mjs"), "--codex-home", temp, "--dry-run", "--no-progress", "--prompt", "test", "--video-model", "minimax-h3-fhd", "--resolution", "1440p"], { encoding: "utf8" });
-  assert.notEqual(fhdInvalidResolution.status, 0);
-  assert.match(fhdInvalidResolution.stderr, /unsupported resolution for minimax-h3-fhd: 1440p/);
+  for (const model of ["minimax-h3", "minimax-h3-2k"]) {
+    rejectVideo(["--video-model", model, "--video-url", "https://example.test/video.mp4"], /does not support video references/);
+  }
+  rejectVideo(["--video-model", "minimax-h3", "--aspect-ratio", "3:2"], /unsupported aspect ratio/);
+  rejectVideo(["--video-model", "minimax-h3-2k", "--resolution", "768p"], /unsupported resolution/);
+  for (const model of ["minimax-h3-fhd", "agnes-video-v2.0", "agnes-video-v2.0-ref", "seedance-2.0-enterprise", "toString"]) {
+    assert.deepEqual(dryRun("generate-video.mjs", ["--prompt", "test", "--video-model", model]).request, {
+      model, prompt: "test", async: true,
+    });
+  }
 
-  const rejected = spawnSync(process.execPath, [path.join(root, "scripts/generate-video.mjs"), "--codex-home", temp, "--dry-run", "--no-progress", "--prompt", "test", "--video-model", "minimax-h3-2k", "--video-url", "https://example.test/video.mp4"], { encoding: "utf8" });
-  assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stderr, /does not support video references/);
+  const refArgs = (kind, count) => Array.from({ length: count }, (_, index) =>
+    [`--${kind}-url`, `https://example.test/${kind}/${index + 1}?token=example`]).flat();
+  for (const model of ["seedance-2.0-fast", "seedance-2.0-mini", "seedance-2.0"]) {
+    const seedance = dryRun("generate-video.mjs", [
+      "--prompt", "test", "--video-model", model, "--generate-audio", "false",
+      ...refArgs("image", 9), ...refArgs("video", 3), ...refArgs("audio", 3),
+    ]);
+    assert.deepEqual(seedance.references, { images: 9, videos: 3, audios: 3 });
+    assert.deepEqual(seedance.request, {
+      prompt: "test", model, async: true, duration: 10, aspect_ratio: "16:9", resolution: "720p",
+      generate_audio: false,
+      images: refArgs("image", 9).filter((_, index) => index % 2 === 1),
+      videos: refArgs("video", 3).filter((_, index) => index % 2 === 1),
+      audios: refArgs("audio", 3).filter((_, index) => index % 2 === 1),
+    });
+  }
+
+  const seedanceArgs = ["--video-model", "seedance-2.0"];
+  rejectVideo([...seedanceArgs, "--resolution", "1080p"], /unsupported resolution/);
+  rejectVideo([...seedanceArgs, "--aspect-ratio", "21:9"], /unsupported aspect ratio/);
+  rejectVideo([...seedanceArgs, ...refArgs("video", 4)], /at most 3 video references/);
+  rejectVideo([...seedanceArgs, ...refArgs("audio", 4)], /at most 3 audio references/);
+  rejectVideo([...seedanceArgs, ...refArgs("image", 9), "--image", path.join(temp, "reference.png")], /at most 9 image references/);
+  rejectVideo([...seedanceArgs, "--video", path.join(temp, "clip.webm")], /video references must use mp4 or mov/);
+  rejectVideo([...seedanceArgs, "--audio", path.join(temp, "speech.m4a")], /audio references must use mp3 or wav/);
+  for (const [kind, name, mb] of [["video", "large.mp4", 50], ["audio", "large.mp3", 15]]) {
+    const oversized = path.join(temp, name);
+    fs.writeFileSync(oversized, "");
+    fs.truncateSync(oversized, mb * 1024 * 1024 + 1);
+    rejectVideo([...seedanceArgs, `--${kind}`, oversized], new RegExp(`at most ${mb} MB`));
+  }
+
+  if (spawnSync("ffprobe", ["-version"], { stdio: "ignore" }).status === 0) {
+    // A valid 16-second, mono, 8 kHz PCM WAV with silence as its samples.
+    const wav = Buffer.alloc(44 + 16 * 8000 * 2);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(16000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    const audio = path.join(temp, "long.wav");
+    fs.writeFileSync(audio, wav);
+    rejectVideo([...seedanceArgs, "--audio", audio], /audio references must be at most 15 seconds/);
+  }
+
+  const seedance25 = ["--prompt", "test", "--video-model", "seedance-2.5"];
+  assert.deepEqual(dryRun("generate-video.mjs", seedance25).request, {
+    model: "seedance-2.5", prompt: "test", async: true,
+  });
+  assert.deepEqual(dryRun("generate-video.mjs", [
+    ...seedance25, "--duration", "18", "--aspect-ratio", "2:3", "--resolution", "1080p",
+  ]).request, {
+    model: "seedance-2.5", prompt: "test", async: true, duration: 18, aspect_ratio: "2:3", resolution: "1080p",
+  });
+  const externalVideo = dryRunWithEnv("generate-video.mjs", [
+    "--prompt", "test", "--duration", "api-specific", "--aspect-ratio", "auto",
+    "--resolution", "2160p", ...refArgs("video", 4), "--archive", "true",
+  ], { CUMOB_VIDEO_MODEL: "external-model", CODEX_HOME: temp });
+  assert.deepEqual(externalVideo.request, {
+    model: "external-model", prompt: "test", async: true, duration: "api-specific",
+    aspect_ratio: "auto", resolution: "2160p", archive: true,
+    videos: refArgs("video", 4).filter((_, index) => index % 2 === 1),
+  });
+  rejectVideo(["--video-model", "minimax-h3", "--duration", "api-specific"], /duration must be a number/);
+  rejectVideo(["--archive", '"true"'], /--archive must be true or false/);
+  assert.equal(dryRun("generate-video.mjs", [...seedance25, "--archive", "false"]).request.archive, false);
+
+  const localImage = path.join(temp, "reference.png");
+  const imageDataUrl = `data:image/png;base64,${fs.readFileSync(localImage).toString("base64")}`;
+  for (const [script, args, field] of [
+    ["generate-image.mjs", ["--image", localImage, "--archive", "true"], "fields"],
+    ["generate-video.mjs", ["--image", localImage, "--archive", "true"], "request"],
+  ]) {
+    const dry = dryRun(script, ["--prompt", "test", ...args]);
+    assert.equal(dry[field].archive, true);
+    assert.equal(dry.transport, "application/json");
+    assert.equal(JSON.stringify(dry).includes(imageDataUrl), false);
+  }
+  const localVideo = dryRun("generate-video.mjs", [...seedance25, "--image", localImage]);
+  assert.equal(localVideo.transport, "multipart/form-data");
+  assert.equal("archive" in localVideo.request, false);
+
+  // Intercept fetch in the CLI process to check actual wire JSON without a network request.
+  const mockFetch = path.join(temp, "archive-fetch.cjs");
+  fs.writeFileSync(mockFetch, `
+    const assert = require("node:assert/strict");
+    globalThis.fetch = async (url, options) => {
+      if (url === "https://example.test/result.mp4") return new Response("mock video");
+      assert.equal(url, process.env.EXPECTED_URL);
+      assert.equal(options.headers["Content-Type"], "application/json");
+      const body = JSON.parse(options.body);
+      const expected = JSON.parse(process.env.EXPECTED_FIELDS);
+      for (const [key, value] of Object.entries(expected)) assert.deepEqual(body[key], value, key);
+      return Response.json(url.endsWith("/videos")
+        ? { id: "mock-video", video_url: "https://example.test/result.mp4" }
+        : { data: [{ b64_json: "dGVzdA==" }] });
+    };
+  `);
+  const localMotion = path.join(temp, "mock.mp4");
+  const localAudio = path.join(temp, "mock.mp3");
+  fs.writeFileSync(localMotion, "test");
+  fs.writeFileSync(localAudio, "test");
+  const remoteImage = "https://example.test/reference.png";
+  for (const [script, endpoint, args, expected] of [
+    ["generate-image.mjs", "images/generations", ["--image", localImage, "--image-url", remoteImage],
+      { archive: true, images: [remoteImage, imageDataUrl] }],
+    ["generate-image.mjs", "images/edits", ["--image", localImage, "--mask", localImage],
+      { archive: true, image: [imageDataUrl], mask: imageDataUrl }],
+    ["generate-video.mjs", "videos", ["--video-model", "external-model", "--video", localMotion, "--audio", localAudio],
+      { archive: true, videos: ["data:video/mp4;base64,dGVzdA=="], audios: ["data:audio/mpeg;base64,dGVzdA=="] }],
+  ]) {
+    const result = spawnSync(process.execPath, [
+      "--require", mockFetch, path.join(root, "scripts", script), "--codex-home", temp,
+      "--base-url", "https://example.test/v1", "--out", path.join(temp, endpoint === "videos" ? "mock.mp4" : "mock.png"),
+      "--prompt", "test", "--archive", "true", ...args,
+    ], {
+      encoding: "utf8",
+      env: { ...process.env, CUMOB_API_KEY: "test-key", EXPECTED_URL: `https://example.test/v1/${endpoint}`, EXPECTED_FIELDS: JSON.stringify(expected) },
+    });
+    assert.equal(result.status, 0, result.stderr);
+  }
 
   const vendorRegistry = JSON.parse(fs.readFileSync(path.join(root, "vendor-skills/registry.json"), "utf8"));
   const vendor = vendorRegistry.vendors["minimax-h3"];
