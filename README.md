@@ -1,4 +1,4 @@
-# CUMOB Media Generation Skill
+# Cumob Media Generation Skill
 
 一个只负责图片和视频生成的精简 Skill，支持 OpenAI Codex、Claude Code 和 Google Antigravity。
 
