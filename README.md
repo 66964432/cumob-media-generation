@@ -1,6 +1,6 @@
 # CUMOB Media Generation Skill
 
-一个只负责图片和视频生成的精简 Skill，同时支持 OpenAI Codex 和 Claude Code。
+一个只负责图片和视频生成的精简 Skill，支持 OpenAI Codex、Claude Code 和 Google Antigravity。
 
 ## 功能
 
@@ -17,7 +17,52 @@
 - 支持 MiniMax H3 和 Seedance；CLI 与 Claude Desktop MCP 共用视频模型表和校验逻辑
 - 上游失败时立即返回原始 `failure_reason`，不会自动删除参考图或重新生成
 
+## 安装
+
+需要 Node.js 18+。解压后在项目目录运行下列命令，即可打开同一套菜单：
+
+- macOS：`bash install.sh`
+- Windows PowerShell：`.\install.ps1`（若 PowerShell 策略阻止脚本，可用 `node scripts/install.mjs`，无需 Git Bash）
+
+| 菜单 | 客户端 | 命令行选项 | 独立安装的内容 |
+| --- | --- | --- | --- |
+| `1` | Codex | `--codex` | 安装媒体 Skill，保留现有网关和模型目录 |
+| `2` | Claude Code | `--claude-code` | 安装媒体 Skill 和 `/cumob-media`，不改聊天路由 |
+| `3` | Claude Desktop | `--claude-desktop` | 注册 `cumob-media` MCP，不改聊天或登录 |
+| `4` | Antigravity | `--antigravity` | 安装媒体 Skill，保留 Gemini 网关和默认对话模型 |
+| `5` | 全部安装 | `--all` | 按顺序安装上面四项；跳过未检测到的客户端，最后分别报告结果 |
+| `Q` | 退出 | — | 不修改配置 |
+
+例如：macOS 用 `bash install.sh --all`，Windows 用 `.\install.ps1 --all`。Claude Desktop 首次注册可能需要 npm 下载 MCP 依赖；注册后重启 Claude Desktop，并保留解压后的项目目录（MCP 配置引用该目录）。
+
+**手动安装 Skill**：也可以复制同一份解压目录，确保 `SKILL.md` 直接位于目标目录第一层，保留 `scripts/`、`video-models.json` 和 `vendor-skills/`。以下路径的 `~` 指用户主目录（Windows 对应 `%USERPROFILE%`）：
+
+- Codex：`~/.codex/skills/cumob-media-generation/`（若设置了 `CODEX_HOME`，以它为准）
+- Claude Code：`~/.claude/skills/cumob-media-generation/`（手动复制不创建快捷命令）
+- Antigravity：`~/.gemini/config/skills/cumob-media-generation/`
+
+**没有可用的媒体凭证时**，安装器会提示到 [CUMOB API Key 页面](https://api.cumob.com/token) 获取 Key。交互式安装可选「现在配置」或「稍后配置」，选「全部安装」也只问一次。助手代装用客户端参数加 `--defer-setup`：安装器打印本机配置命令和「待配置」状态，不在后台等待密钥。手动复制或选择「稍后」的用户，首次生成缺少凭证时会收到同样的提示，检查本身不会提交任务。
+
+在自己的本机终端或 PowerShell 运行提示中的命令（在项目目录可运行 `node scripts/configure.mjs`），**只在隐藏输入提示中**粘贴 Key。默认地址为 `https://api.cumob.com/v1`，无需填写；自定义端点才加 `--base-url <url>`。凭证保存在用户目录的 `~/.config/cumob-media-generation/config.json`，Codex、Claude Code、Antigravity 和安装器注册的 Claude Desktop MCP 都可以读取，不改聊天网关和登录配置。已有兼容凭证时不会提示重复配置。若只在安装进程环境检测到 Key，桌面客户端还需要能继承相同环境。
+
+在对应的安装命令后添加 `--uninstall` 可移除安装器管理的 Skill、快捷命令和 MCP 注册；`--uninstall-antigravity` 只移除受管的 Antigravity Skill。手动副本、备份和网关设置不受影响。
+
 ## 使用
+
+### Antigravity
+
+Antigravity 可以直接使用独立媒体凭证，不需要配置 CUMOB 聊天网关。如果没有独立凭证，也可以复用 `~/.gemini/config/config.json` 中已启用的 CUMOB 网关。
+
+从输出所在的工作目录手动运行：
+
+```bash
+node ~/.gemini/config/skills/cumob-media-generation/scripts/generate.mjs image --prompt "一只猫" --out outputs/cat.png
+node ~/.gemini/config/skills/cumob-media-generation/scripts/generate.mjs video --prompt "一只猫在草地上奔跑" --out outputs/cat.mp4
+```
+
+统一入口根据 Skill 的调用路径进入 Antigravity 模式，不会因为机器上恰好有 Antigravity 配置文件就切换模式。如果从工作区级 Skill 或源码运行，在 `image` 或 `video` 前加 `--antigravity`。启动器只把匹配的 Key 和 URL 传给本次生成进程，不使用 Antigravity 的聊天模型或 `wireProtocol`，也不会回退到其他客户端的密钥。
+
+### Codex / Claude Code
 
 ```bash
 node scripts/generate-image.mjs --prompt "一只猫" --out outputs/cat.png
@@ -123,9 +168,7 @@ node scripts/generate-video.mjs \
   --out outputs/video.mp4
 ```
 
-脚本默认从以下位置读取配置（按优先级）：`CUMOB_*` 环境变量 > Codex 当前 provider 的 `base_url`、`image_model`、`video_model`、`experimental_bearer_token` 和 `auth.json` 中的 `OPENAI_API_KEY` > Claude Code `settings.json` 中的环境变量 > `OPENAI_*` 环境变量 > 内置默认值。运行环境只需要 Node.js 18+，无需安装 npm 依赖。
-
-密钥按以下顺序读取：`CUMOB_API_KEY` 环境变量 > 当前 Codex provider 的 `experimental_bearer_token` > `auth.json` 中的 `OPENAI_API_KEY` > Claude Code 设置中的密钥 > `--api-key-env` 指定的环境变量（默认 `OPENAI_API_KEY`）> `ANTHROPIC_API_KEY`。因此，CC Switch 将密钥写入当前 provider 的 `experimental_bearer_token` 时，无需另外配置 `CUMOB_API_KEY`，也不要求存在 `auth.json`。配置目录按 `--codex-home` > `CODEX_HOME` > `~/.codex` 选择。
+媒体地址和密钥按组读取：显式 `CUMOB_API_KEY`（与 `CUMOB_BASE_URL` 或默认端点配对）优先，其次是项目独立配置，最后才是入口支持的现有客户端配置。Codex 兼容 CUMOB provider 内的 `experimental_bearer_token`，Claude Code 兼容明确配置的 CUMOB 环境变量，Antigravity 兼容已启用的网关。安装器注册的 Claude Desktop MCP 可使用其服务环境中的 `CUMOB_*` 或项目独立配置。客户端聊天登录本身不能替代媒体 Key。
 
 查看全部参数：
 
@@ -138,6 +181,7 @@ node scripts/generate-video.mjs --help
 
 ```bash
 node tests/test-media.mjs
+node tests/test-antigravity.mjs
 ```
 
 ## 失败策略

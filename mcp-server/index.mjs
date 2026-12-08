@@ -13,6 +13,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { normalizeVideoRequest } from "../scripts/video-common.mjs";
+import { requestFailure, resolveMediaConfig } from "../scripts/media-common.mjs";
 
 // ── Resolve paths ──────────────────────────────────────────
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -76,6 +77,10 @@ function readClaudeCodeConfig() {
 }
 
 function resolveConfig(kind) {
+  // Installer-managed entries must not fall back to unrelated chat credentials.
+  if (process.argv.includes("--standalone-media")) {
+    return resolveMediaConfig({}, kind, { client: "claude-desktop" });
+  }
   const codexHome = path.resolve(
     env("CODEX_HOME") || path.join(os.homedir(), ".codex")
   );
@@ -212,7 +217,7 @@ async function pollTask({
           ? retryAfter * 1000
           : subsequentIntervalMs;
     } catch (error) {
-      if (!transient(error)) throw error;
+      if (!transient(error)) throw new Error(`Task ${id} status request failed: ${requestFailure(error)}. Do not submit a duplicate task.`);
       failures += 1;
       delay = Math.min(10000, 1000 * 2 ** Math.min(failures, 4));
     }
@@ -276,7 +281,7 @@ async function generateImage({
     });
   } catch (error) {
     throw new Error(
-      `Image request failed: ${errorMessage(error.body || error)}`
+      `Image request failed: ${requestFailure(error)}`
     );
   }
 
@@ -360,7 +365,7 @@ async function generateVideo({
     });
   } catch (error) {
     throw new Error(
-      `Video request failed: ${errorMessage(error.body || error)}`
+      `Video request failed: ${requestFailure(error)}`
     );
   }
 

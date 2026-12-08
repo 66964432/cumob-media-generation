@@ -2,6 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import {
+  DEFAULT_BASE_URL,
+  MediaSetupError,
+  authFailureMessage,
+  env,
+  isCumobBaseUrl,
+  normalizeApiKey,
+  normalizeBaseUrl,
+  readMediaConfig,
+} from "./media-credentials.mjs";
 
 const DEFAULT_POLL_INTERVAL_SECONDS = 30;
 
@@ -86,9 +96,9 @@ function parseToml(text) {
 function readJson(file) {
   if (!fs.existsSync(file)) return {};
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (error) {
-    die(`failed to parse ${file}: ${error.message}`);
+    return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error(`Failed to read client configuration at ${file}`);
   }
 }
 
@@ -112,67 +122,119 @@ function readClaudeCodeConfig() {
   return envOverrides;
 }
 
-function env(name) {
-  if (process.env[name] !== undefined) return process.env[name];
-  const wanted = name.toLowerCase();
-  return Object.entries(process.env).find(([key]) => key.toLowerCase() === wanted)?.[1];
-}
-
-export function resolveConfig(args, kind) {
-  // --- Layer 1: Codex config (TOML + auth.json) ---
+function resolveLegacyConnection(args, kind, envValue) {
   const codexHome = path.resolve(args["codex-home"] || env("CODEX_HOME") || path.join(os.homedir(), ".codex"));
   const configPath = path.join(codexHome, "config.toml");
-  const authPath = path.join(codexHome, "auth.json");
-  const config = fs.existsSync(configPath) ? parseToml(fs.readFileSync(configPath, "utf8")) : { root: {}, sections: {} };
-  const providerName = config.root.model_provider || "OpenAI";
-  const provider = config.sections[`model_providers.${providerName}`] || {};
-  const auth = readJson(authPath);
-
-  // --- Layer 2: Claude Code config (settings.json env overrides) ---
-  const claudeEnv = args["codex-home"] ? {} : readClaudeCodeConfig();
-
-  // --- API key resolution ---
-  // Priority: CUMOB_API_KEY > active Codex provider bearer token > Codex auth.json >
-  //           Claude Code settings env > --api-key-env (default OPENAI_API_KEY) > ANTHROPIC_API_KEY
-  const keyEnv = args["api-key-env"] || "OPENAI_API_KEY";
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) die("--api-key-env must be an environment variable name");
-  const apiKey = env("CUMOB_API_KEY")
-    || provider.experimental_bearer_token
-    || auth.OPENAI_API_KEY
-    || claudeEnv.CUMOB_API_KEY || claudeEnv.OPENAI_API_KEY
-    || env(keyEnv)
-    || env("ANTHROPIC_API_KEY");
-  if (!apiKey && !args["dry-run"]) {
-    die(`no API key found (checked CUMOB_API_KEY, active provider experimental_bearer_token in ${configPath}, OPENAI_API_KEY in ${authPath}, Claude Code settings, ${keyEnv}, ANTHROPIC_API_KEY). CUMOB_API_KEY is optional; an existing OPENAI_API_KEY or active provider experimental_bearer_token can be used instead.`);
+  let codex;
+  if (fs.existsSync(configPath)) {
+    const config = parseToml(fs.readFileSync(configPath, "utf8"));
+    const provider = config.sections[`model_providers.${config.root.model_provider || "OpenAI"}`] || {};
+    // A regular Codex chat credential is not a CUMOB token. Only reuse it
+    // with a recognized CUMOB provider, or an explicitly selected Codex home.
+    if (provider.base_url && (args["codex-home"] || isCumobBaseUrl(provider.base_url))) {
+      const baseUrl = normalizeBaseUrl(provider.base_url);
+      const apiKey = provider.experimental_bearer_token || readJson(path.join(codexHome, "auth.json"))?.OPENAI_API_KEY;
+      codex = { baseUrl, apiKey, model: provider[`${kind}_model`] };
+      if (apiKey) return codex;
+    }
   }
+  if (!args["codex-home"]) {
+    const claude = readClaudeCodeConfig();
+    if (claude.CUMOB_API_KEY) {
+      return {
+        apiKey: claude.CUMOB_API_KEY,
+        baseUrl: normalizeBaseUrl(claude.CUMOB_BASE_URL || DEFAULT_BASE_URL),
+        model: claude[`CUMOB_${kind.toUpperCase()}_MODEL`],
+      };
+    }
+    if (claude.OPENAI_API_KEY && isCumobBaseUrl(claude.OPENAI_BASE_URL)) {
+      return {
+        apiKey: claude.OPENAI_API_KEY,
+        baseUrl: normalizeBaseUrl(claude.OPENAI_BASE_URL),
+        model: claude[`OPENAI_${kind.toUpperCase()}_MODEL`],
+      };
+    }
+  }
+  if (envValue("OPENAI_API_KEY") && isCumobBaseUrl(envValue("OPENAI_BASE_URL"))) {
+    return { apiKey: envValue("OPENAI_API_KEY"), baseUrl: normalizeBaseUrl(envValue("OPENAI_BASE_URL")) };
+  }
+  return codex;
+}
 
-  // --- Base URL resolution ---
-  // Priority: CLI --base-url > CUMOB_BASE_URL > Codex provider base_url > Claude Code settings env >
-  //           OPENAI_BASE_URL > default
-  const defaultBase = "https://api.cumob.com/v1";
-  const baseUrl = String(
-    args["base-url"]
-    || env("CUMOB_BASE_URL")
-    || provider.base_url
-    || claudeEnv.CUMOB_BASE_URL || claudeEnv.OPENAI_BASE_URL
-    || env("OPENAI_BASE_URL")
-    || defaultBase
-  ).replace(/\/+$/, "");
+function readAntigravityGateway() {
+  const file = path.join(os.homedir(), ".gemini", "config", "config.json");
+  const { gateway } = readJson(file) ?? {};
+  if (gateway?.enabled !== true || !gateway.apiKey || !gateway.url) return;
+  const base = new URL(normalizeBaseUrl(gateway.url));
+  // An arbitrary chat gateway is not proof of an existing CUMOB account.
+  // Private media endpoints can still be configured explicitly.
+  if (!isCumobBaseUrl(base.href)) return;
+  const prefix = base.pathname.replace(/\/+$/, "");
+  return {
+    apiKey: gateway.apiKey,
+    baseUrl: base.origin + (prefix.endsWith("/v1") ? prefix : `${prefix}/v1`),
+  };
+}
 
-  // --- Model resolution ---
-  // Priority: CLI --image-model/--video-model > CUMOB_IMAGE_MODEL/CUMOB_VIDEO_MODEL >
-  //           Codex provider config > Claude Code settings env > OPENAI_IMAGE_MODEL/OPENAI_VIDEO_MODEL > default
-  const modelKey = kind === "image" ? "image_model" : "video_model";
-  const cumobModelEnv = kind === "image" ? "CUMOB_IMAGE_MODEL" : "CUMOB_VIDEO_MODEL";
-  const openaiModelEnv = kind === "image" ? "OPENAI_IMAGE_MODEL" : "OPENAI_VIDEO_MODEL";
-  const fallbackModel = kind === "image" ? "gpt-image-2.5" : "minimax-h3";
-  const model = args[`${kind}-model`]
-    || env(cumobModelEnv)
-    || provider[modelKey]
-    || claudeEnv[cumobModelEnv] || claudeEnv[openaiModelEnv]
-    || env(openaiModelEnv)
-    || fallbackModel;
-  return { baseUrl, model, apiKey, hasApiKey: Boolean(apiKey) };
+// Shared by generation and the installer. No network access or interactive input.
+export function resolveMediaConfig(args, kind, { client = "skill", values = process.env } = {}) {
+  try {
+    const get = (key) => env(key, values);
+    const keyEnv = args["api-key-env"];
+    if (keyEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyEnv)) {
+      throw new Error("--api-key-env must be an environment variable name");
+    }
+    const envKey = get(keyEnv || "CUMOB_API_KEY");
+    const baseOverride = args["base-url"] ?? (envKey ? get("CUMOB_BASE_URL") : undefined);
+    let connection;
+    let legacy = false;
+    let source;
+    if (keyEnv !== undefined || envKey) {
+      // Explicit env credentials are self-contained; never read client files
+      // or inherit an unrelated provider's URL or media model.
+      connection = { apiKey: envKey, baseUrl: normalizeBaseUrl(baseOverride ?? DEFAULT_BASE_URL) };
+      source = "environment";
+    } else {
+      connection = readMediaConfig();
+      if (connection) source = "saved";
+      else if (client === "antigravity") {
+        connection = readAntigravityGateway();
+        if (connection) source = "antigravity";
+      } else if (client !== "claude-desktop") {
+        legacy = true;
+        connection = resolveLegacyConnection(args, kind, get);
+        if (connection) source = "client";
+      }
+      if (baseOverride !== undefined) {
+        const baseUrl = normalizeBaseUrl(baseOverride);
+        if (connection?.apiKey && baseUrl !== connection.baseUrl) {
+          throw new Error("Cannot send a saved or client API key to a different base URL; reconfigure with scripts/configure.mjs or set CUMOB_API_KEY with the new URL");
+        }
+        connection = { ...connection, baseUrl };
+      }
+    }
+    const apiKey = connection?.apiKey ? normalizeApiKey(connection.apiKey) : undefined;
+    if (!apiKey && !args["dry-run"]) {
+      throw new MediaSetupError();
+    }
+    const model = args[`${kind}-model`]
+      || get(`CUMOB_${kind.toUpperCase()}_MODEL`)
+      || connection?.model
+      || (legacy && get(`OPENAI_${kind.toUpperCase()}_MODEL`))
+      || (kind === "image" ? "gpt-image-2.5" : "minimax-h3");
+    return { baseUrl: connection?.baseUrl || DEFAULT_BASE_URL, model, apiKey, hasApiKey: Boolean(apiKey), source };
+  } catch (error) {
+    if (error instanceof MediaSetupError) throw error;
+    throw new MediaSetupError(error.message);
+  }
+}
+
+export function resolveConfig(args, kind, options) {
+  try {
+    return resolveMediaConfig(args, kind, options);
+  } catch (error) {
+    die(error.message);
+  }
 }
 
 export function taskFile(args, output) {
@@ -227,6 +289,10 @@ export function errorMessage(body) {
   return detail || JSON.stringify(body).slice(0, 1000);
 }
 
+export function requestFailure(error) {
+  return error?.status === 401 ? authFailureMessage() : errorMessage(error?.body || error);
+}
+
 function transient(error) {
   return !(error instanceof HttpError) || [408, 425, 429, 500, 502, 503, 504].includes(error.status);
 }
@@ -276,7 +342,7 @@ export async function pollTask({ id, args, scope, statusUrl, headers, output, mo
       const retryAfter = Number(current.retry_after || current.retryAfter);
       delay = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : intervals.subsequent;
     } catch (error) {
-      if (!transient(error)) die(`${scope} status request failed: ${errorMessage(error.body || error)}`);
+      if (!transient(error)) die(`${scope} status request failed: ${requestFailure(error)}; resume task ${id} after resolving the error`);
       failures += 1;
       delay = Math.min(10000, 1000 * (2 ** Math.min(failures, 4)));
       log(args, scope, `status check failed; retrying in ${Math.round(delay / 1000)}s without recreating the task`);

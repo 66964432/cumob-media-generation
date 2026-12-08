@@ -4,22 +4,22 @@
     {
       "id": 1,
       "prompt": "生成一张 1024x1024 的产品图，保存到 outputs/product.png。",
-      "expected_output": "Runs generate-image.mjs once with the requested size and output path, waits for the existing async task, and reports the saved image."
+      "expected_output": "Runs generate.mjs image once with the requested size and output path, waits for the existing async task, and reports the saved image."
     },
     {
       "id": 2,
       "prompt": "编辑 reference.png，保留构图并改成插画风格。",
-      "expected_output": "Uses generate-image.mjs with --image reference.png. If the file exceeds 4 MB, the upload copy is resized and compressed without modifying the original."
+      "expected_output": "Uses generate.mjs image with --image reference.png. If the file exceeds 4 MB, the upload copy is resized and compressed without modifying the original."
     },
     {
       "id": 3,
       "prompt": "同时使用本地 reference.png 和 https://example.com/reference.png 作为参考图生成图片，不要下载 URL 参考图。",
-      "expected_output": "Uses one generate-image.mjs command with both --image and --image-url, sends multipart to /images/generations, uploads only the local file, and forwards the unchanged URL in the images field."
+      "expected_output": "Uses one generate.mjs image command with both --image and --image-url, sends multipart to /images/generations, uploads only the local file, and forwards the unchanged URL in the images field."
     },
     {
       "id": 4,
       "prompt": "生成一段 10 秒 16:9 的 minimax-h3 视频，保存到 outputs/demo.mp4。",
-      "expected_output": "Runs generate-video.mjs once with model minimax-h3, duration 10, aspect ratio 16:9, and the requested output path."
+      "expected_output": "Runs generate.mjs video once with model minimax-h3, duration 10, aspect ratio 16:9, and the requested output path."
     },
     {
       "id": 5,

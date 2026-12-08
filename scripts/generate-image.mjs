@@ -14,6 +14,7 @@ import {
   pollTask,
   readPrompt,
   requestJson,
+  requestFailure,
   resolveConfig,
   resumeId,
   taskFile,
@@ -192,7 +193,7 @@ async function main() {
       try {
         task = await requestJson(endpoint, options);
       } catch (error) {
-        die(`image create request failed: ${errorMessage(error.body || error)}`);
+        die(`image create request failed: ${requestFailure(error)}`);
       }
       const id = task.id;
       if (!hasImageData(task) && !id) die("image API returned neither image data nor a task id");

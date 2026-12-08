@@ -1,6 +1,6 @@
 # CUMOB Media Generation Skill
 
-A minimal Skill for image and video generation, supporting both OpenAI Codex and Claude Code.
+A minimal Skill for image and video generation, supporting OpenAI Codex, Claude Code, and Google Antigravity.
 
 ## Features
 
@@ -17,7 +17,52 @@ A minimal Skill for image and video generation, supporting both OpenAI Codex and
 - Supports MiniMax H3 and Seedance; the CLI and Claude Desktop MCP share a video model registry and validation
 - Immediate upstream `failure_reason` reporting with no automatic reference removal or resubmission
 
+## Installation
+
+Requires Node.js 18+. From the extracted project folder, open the same menu on either OS:
+
+- macOS: `bash install.sh`
+- Windows PowerShell: `.\install.ps1` (if PowerShell blocks scripts, use `node scripts/install.mjs`; Git Bash is not required)
+
+| Menu | Client | CLI flag | What the standalone installer does |
+| --- | --- | --- | --- |
+| `1` | Codex | `--codex` | Installs the media Skill; preserves the gateway and model catalog |
+| `2` | Claude Code | `--claude-code` | Installs the media Skill and `/cumob-media`; preserves chat routing |
+| `3` | Claude Desktop | `--claude-desktop` | Registers the `cumob-media` MCP server; preserves chat and sign-in settings |
+| `4` | Antigravity | `--antigravity` | Installs the media Skill; preserves the Gemini gateway and default chat model |
+| `5` | Install all | `--all` | Processes the four clients in order, skips undetected clients, and reports each result |
+| `Q` | Quit | — | Makes no changes |
+
+For example: `bash install.sh --all` on macOS or `.\install.ps1 --all` on Windows. The Claude Desktop setup may need npm to download MCP dependencies. Restart Claude Desktop after registration and keep the extracted project folder in place; the MCP entry references it.
+
+**Manual Skill installation:** Copy the same extracted folder to one of the destinations below. Keep `SKILL.md` at the top level alongside `scripts/`, `video-models.json`, and `vendor-skills/`. On Windows, `~` is the user's profile folder (`%USERPROFILE%`).
+
+- Codex: `~/.codex/skills/cumob-media-generation/` (or under `CODEX_HOME` if set)
+- Claude Code: `~/.claude/skills/cumob-media-generation/` (manual copying does not add the shortcut)
+- Antigravity: `~/.gemini/config/skills/cumob-media-generation/`
+
+**If no media credentials are available**, the installer links to the [CUMOB API Key page](https://api.cumob.com/token). In a local terminal you can configure now or later; Install All asks only once. For assisted installations, add `--defer-setup` to the client flag. It prints the exact setup command and pending status without blocking. If you copied the Skill or deferred setup, the first generation attempt provides the same guidance before submitting anything.
+
+Run the printed command in your own Terminal or PowerShell (`node scripts/configure.mjs` from the project folder). Paste the Key only at the hidden prompt, never in chat. The URL defaults to `https://api.cumob.com/v1`; use `--base-url <url>` only for custom endpoints. Codex, Claude Code, Antigravity, and the installer-managed Claude Desktop MCP share the user-local settings file at `~/.config/cumob-media-generation/config.json`. Existing compatible credentials are reused without prompting. No client chat or sign-in settings are changed. If credentials were found only in the installer environment, the client must inherit that environment.
+
+Add `--uninstall` to the install command to remove managed Skills, shortcuts, and MCP registrations, or `--uninstall-antigravity` to remove only the managed Antigravity Skill. Manual copies, backups, and gateway settings are left alone.
+
 ## Usage
+
+### Antigravity
+
+Antigravity uses the independent media credentials without needing a custom chat gateway. If no independent credentials are available, it can reuse an enabled CUMOB gateway in `~/.gemini/config/config.json`.
+
+To run it manually from the workspace:
+
+```bash
+node ~/.gemini/config/skills/cumob-media-generation/scripts/generate.mjs image --prompt "A cat" --out outputs/cat.png
+node ~/.gemini/config/skills/cumob-media-generation/scripts/generate.mjs video --prompt "A cat running through grass" --out outputs/cat.mp4
+```
+
+The entry point selects Antigravity by its invocation path, not by the presence of an Antigravity config file. For an Antigravity workspace-local Skill or source checkout, add `--antigravity` before `image` or `video`. The launcher passes the selected key and paired media gateway URL only to the generation subprocess. It does not use the Antigravity chat model or `wireProtocol`, and never falls back to another client's credentials.
+
+### Codex / Claude Code
 
 ```bash
 node scripts/generate-image.mjs --prompt "A cat" --out outputs/cat.png
@@ -123,14 +168,13 @@ node scripts/generate-video.mjs \
   --out outputs/video.mp4
 ```
 
-The scripts read configuration from multiple sources in priority order: `CUMOB_*` environment variables > Codex provider config (`base_url`, `image_model`, `video_model`, `experimental_bearer_token`, `auth.json`) > Claude Code `settings.json` environment overrides > `OPENAI_*` environment variables > built-in defaults. Node.js 18+ is the only runtime dependency.
-
-API keys are resolved in this order: `CUMOB_API_KEY` environment variable > active Codex provider `experimental_bearer_token` > `OPENAI_API_KEY` in `auth.json` > Claude Code settings keys > the environment variable named by `--api-key-env` (default `OPENAI_API_KEY`) > `ANTHROPIC_API_KEY`. When CC Switch writes the key to the active provider's `experimental_bearer_token`, neither a separate `CUMOB_API_KEY` nor an `auth.json` file is required. The Codex configuration directory is selected from `--codex-home`, then `CODEX_HOME`, then `~/.codex`.
+Credentials are resolved as a pair: an explicit `CUMOB_API_KEY` with `CUMOB_BASE_URL` or the default endpoint, then the standalone configuration, then compatible existing credentials for the entry point. Those include a Codex CUMOB provider bearer token, explicit Claude Code CUMOB environment settings, and the enabled Antigravity gateway. The installer-managed Claude Desktop MCP uses its CUMOB environment or the standalone file. A client chat login by itself is not a media key.
 
 ```bash
 node scripts/generate-image.mjs --help
 node scripts/generate-video.mjs --help
 node tests/test-media.mjs
+node tests/test-antigravity.mjs
 ```
 
 ## Failure policy

@@ -4,7 +4,6 @@ import {
   appendFile,
   die,
   download,
-  errorMessage,
   mediaDataUrl,
   optimizeImages,
   parseArgs,
@@ -12,6 +11,7 @@ import {
   pollTask,
   readPrompt,
   requestJson,
+  requestFailure,
   resolveConfig,
   resumeId,
   taskFile,
@@ -160,7 +160,7 @@ async function main() {
       try {
         task = await requestJson(`${config.baseUrl}/videos`, options);
       } catch (error) {
-        die(`video create request failed: ${errorMessage(error.body || error)}`);
+        die(`video create request failed: ${requestFailure(error)}`);
       }
       if (!task.id) die("video API returned no task id");
       writeTask(stateFile, { id: task.id, status: task.status, model: config.model, output, updated_at: new Date().toISOString() });

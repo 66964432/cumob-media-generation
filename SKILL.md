@@ -5,24 +5,28 @@ description: Generate or edit images and generate videos with the configured CUM
 
 # CUMOB Media Generation
 
-Use the bundled Node.js scripts. They read the active provider, base URL, models, and API key from the host platform configuration (Codex or Claude Code). Never print or pass the API key on the command line.
+Run the bundled entry point at the path of this Skill. Replace `<skill-dir>` with the directory containing this `SKILL.md`, and run from the user's workspace so local references and outputs resolve there. For an Antigravity workspace-local or nonstandard installation, insert `--antigravity` before `image` or `video`; a global Antigravity installation is detected by its path. Codex and Claude Code do not use that flag. Use the same entry point to resume tasks. Never read gateway settings yourself or print or pass an API key on the command line.
+
+## API Key setup
+
+Existing compatible credentials are reused automatically. When installing on the user's behalf, use the installer with the selected client flag and `--defer-setup` so no background prompt blocks. If the installer or generation reports `CUMOB_MEDIA_SETUP_REQUIRED`, tell the user to get a Key at [https://api.cumob.com/token](https://api.cumob.com/token). Give them the exact command printed by the script (an absolute path to `scripts/configure.mjs`) to run in their **own local Terminal or PowerShell**, and ask them to paste the Key **only at the hidden terminal prompt**, not into chat. Do not run the prompt in a background tool or ask the user for the Key. For assisted installation, make this request before calling the install ready; the user can defer. For generation, keep the original request and continue it only after the user confirms setup; the missing-credentials check did not submit a task. For HTTP 401, ask the user to check or replace their Key; do not automatically resubmit or switch credential sources.
 
 ## Image
 
 ```bash
-node <skill-dir>/scripts/generate-image.mjs \
+node "<skill-dir>/scripts/generate.mjs" image \
   --prompt "Describe the image" \
   --out outputs/image.png
 ```
 
 Add repeatable `--image <path>` and `--image-url <url>` references in any combination. URL references are sent unchanged in the upstream `images` array and are never downloaded locally. Local references larger than 4 MB are compressed before upload without changing the originals. `--mask` requires local images and cannot be combined with URL references. Common options are `--size`, `--quality`, `--format`, `--background`, and `--input-fidelity`. `--input-fidelity` is not sent upstream unless explicitly provided, because some models do not support it; only pass it when the user requests it. Exact `WIDTHxHEIGHT` output sizes are normalized by the script after download when a local image tool is available.
 
-To pick a specific image model, pass `--image-model <model>` (examples supported by the CUMOB provider include `gpt-image-2.5`, `gemini-3-pro-image-preview`, `gemini-3.1-flash-image-preview`). When the user asks for a model by name in chat ("用 gemini-3.1-flash-image-preview 生成…" / "use gemini-3-pro-image-preview"), pass it through unchanged as `--image-model`. Without the flag, the script uses `CUMOB_IMAGE_MODEL`, then the active provider's `image_model`, then `OPENAI_IMAGE_MODEL`, then the `gpt-image-2.5` default. The full parameter list is in `scripts/generate-image.mjs --help` and `README.md`.
+To pick a specific image model, pass `--image-model <model>` (examples include `gpt-image-2.5`, `gemini-3-pro-image-preview`, and `gemini-3.1-flash-image-preview`). Pass explicitly requested model IDs through unchanged. Without the flag, the script uses its configured image model or falls back to `gpt-image-2.5`. Antigravity uses `CUMOB_IMAGE_MODEL` or the fallback, not its chat model. For the full parameter list, see `generate.mjs image --help`.
 
 ## Video
 
 ```bash
-node <skill-dir>/scripts/generate-video.mjs \
+node "<skill-dir>/scripts/generate.mjs" video \
   --prompt "Describe the video" \
   --out outputs/video.mp4
 ```
@@ -33,7 +37,7 @@ References are repeatable:
 - `--video` / `--video-url`
 - `--audio` / `--audio-url`
 
-Pass the requested model with `--video-model <model>`. Otherwise the script resolves `CUMOB_VIDEO_MODEL`, the active Codex provider's `video_model`, Claude Code settings, `OPENAI_VIDEO_MODEL`, then the `minimax-h3` fallback.
+Pass the requested model with `--video-model <model>`. Otherwise the script uses its configured video model or falls back to `minimax-h3`. Antigravity uses `CUMOB_VIDEO_MODEL` or the fallback.
 
 `video-models.json` records known capabilities for `minimax-h3`, `minimax-h3-2k`, `seedance-2.0-fast`, `seedance-2.0-mini`, and `seedance-2.0`. These models support 5–15 seconds (default 10), with a default aspect ratio of 16:9. Neither H3 model accepts video references; the three Seedance 2.0 models do. For `seedance-2.5` or any model without a local spec, pass through user-specified options without adding defaults or rejecting the model; the API validates the request.
 

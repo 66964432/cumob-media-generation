@@ -34,8 +34,8 @@ fs.writeFileSync(path.join(claudeHome, "settings.json"), JSON.stringify({
 }, null, 2));
 
 // Resolve credentials in a child process with synthetic config and no host keys.
-function checkCredentials(codexHome, expectedKey, extraEnv = {}) {
-  const childEnv = { ...process.env, HOME: claudeTemp, CODEX_HOME: codexHome };
+function checkCredentials(codexHome, expectedKey, extraEnv = {}, expectedBase = "https://provider.test/v1") {
+  const childEnv = { ...process.env, HOME: claudeTemp, USERPROFILE: claudeTemp, CODEX_HOME: codexHome };
   for (const name of Object.keys(childEnv)) {
     if (/^(CUMOB_|OPENAI_|ANTHROPIC_)/i.test(name)) delete childEnv[name];
   }
@@ -47,14 +47,14 @@ function checkCredentials(codexHome, expectedKey, extraEnv = {}) {
       const config = resolveConfig({ "codex-home": process.env.CODEX_HOME }, kind);
       assert.equal(config.apiKey, ${JSON.stringify(expectedKey)});
       assert.equal(config.hasApiKey, true);
-      assert.equal(config.baseUrl, "https://provider.test/v1");
+      assert.equal(config.baseUrl, ${JSON.stringify(expectedBase)});
     }
   `], { encoding: "utf8", env: childEnv });
   if (expectedKey === null) {
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /no API key found/);
-    assert.match(result.stderr, /active provider experimental_bearer_token/);
-    assert.match(result.stderr, /CUMOB_API_KEY is optional/);
+    assert.match(result.stderr, /CUMOB_MEDIA_SETUP_REQUIRED/);
+    assert.match(result.stderr, /https:\/\/api\.cumob\.com\/token/);
+    assert.match(result.stderr, /configure\.mjs/);
   } else {
     assert.equal(result.status, 0, result.stderr);
     for (const kind of ["image", "video"]) {
@@ -112,14 +112,45 @@ try {
   // The key must follow the active provider even if auth.json is stale.
   fs.writeFileSync(path.join(providerHome, "auth.json"), JSON.stringify({ OPENAI_API_KEY: "auth-test-key" }));
   checkCredentials(providerHome, "provider-test-key");
-  checkCredentials(providerHome, "explicit-cumob-test-key", { CUMOB_API_KEY: "explicit-cumob-test-key" });
+  checkCredentials(providerHome, "explicit-cumob-test-key", { CUMOB_API_KEY: "explicit-cumob-test-key" }, "https://api.cumob.com/v1");
 
   // Existing auth.json and environment fallbacks still work; inactive keys are ignored.
   fs.writeFileSync(path.join(providerHome, "config.toml"), `${providerConfig}\nexperimental_bearer_token = ""\n`);
   checkCredentials(providerHome, "auth-test-key");
   fs.rmSync(path.join(providerHome, "auth.json"));
-  checkCredentials(providerHome, "openai-env-test-key", { OPENAI_API_KEY: "openai-env-test-key" });
+  checkCredentials(providerHome, null, { OPENAI_API_KEY: "openai-chat-key" });
+  checkCredentials(providerHome, "openai-env-test-key", {
+    OPENAI_API_KEY: "openai-env-test-key", OPENAI_BASE_URL: "https://api.cumob.com/v1",
+  }, "https://api.cumob.com/v1");
   checkCredentials(providerHome, null);
+
+  // A 401 advises the user without logging a response that might echo a Key,
+  // creating a task file, or attempting a second request.
+  const authMock = path.join(temp, "auth-rejection.cjs");
+  const countFile = path.join(temp, "requests.txt");
+  fs.writeFileSync(authMock, String.raw`
+    const fs = require("node:fs");
+    globalThis.fetch = async (_url, { headers }) => {
+      fs.appendFileSync(process.env.CALL_COUNT, "request\n");
+      return Response.json({ error: headers.Authorization }, { status: 401 });
+    };
+  `);
+  for (const [kind, ext] of [["image", "png"], ["video", "mp4"]]) {
+    const out = path.join(temp, `rejected.${ext}`);
+    fs.writeFileSync(countFile, "");
+    const result = spawnSync(process.execPath, [
+      "--require", authMock, path.join(root, "scripts", `generate-${kind}.mjs`),
+      "--prompt", "test", "--out", out,
+    ], { encoding: "utf8", env: {
+      ...process.env, CUMOB_API_KEY: "secret-rejected-test-key", CUMOB_BASE_URL: "https://api.cumob.com/v1",
+      CALL_COUNT: countFile,
+    } });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /HTTP 401.*https:\/\/api\.cumob\.com\/token/);
+    assert.doesNotMatch(result.stderr, /secret-rejected-test-key/);
+    assert.equal(fs.readFileSync(countFile, "utf8"), "request\n");
+    assert.equal(fs.existsSync(out + ".task.json"), false);
+  }
 
   assert.equal(
     errorMessage({ error: "error", failure_reason: "reference_image_download_failed", status: "failed" }),
