@@ -1,4 +1,4 @@
-# CUMOB Media Generation Skill
+# Cumob Media Generation Skill
 
 A minimal Skill for image and video generation, supporting OpenAI Codex, Claude Code, and Google Antigravity.
 
